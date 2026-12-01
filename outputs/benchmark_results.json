@@ -1,0 +1,86 @@
+[
+  {
+    "n": 10,
+    "nodes": 20,
+    "merge_ms": 0.011899974197149277,
+    "bubble_ms": 0.011599971912801266,
+    "knapsack_ms": 0.16980001237243414,
+    "dijkstra_ms": 0.021300045773386955,
+    "tsp_ms": 0.21059997379779816,
+    "selected": 10,
+    "stops": 8,
+    "correct": true
+  },
+  {
+    "n": 50,
+    "nodes": 25,
+    "merge_ms": 0.09740004315972328,
+    "bubble_ms": 0.2839999506250024,
+    "knapsack_ms": 0.8013999322429299,
+    "dijkstra_ms": 0.02529995981603861,
+    "tsp_ms": 0.4355000564828515,
+    "selected": 20,
+    "stops": 14,
+    "correct": true
+  },
+  {
+    "n": 100,
+    "nodes": 50,
+    "merge_ms": 0.2093999646604061,
+    "bubble_ms": 1.112600089982152,
+    "knapsack_ms": 1.5910000074654818,
+    "dijkstra_ms": 0.05689996760338545,
+    "tsp_ms": 1.4268000377342105,
+    "selected": 25,
+    "stops": 22,
+    "correct": true
+  },
+  {
+    "n": 250,
+    "nodes": 125,
+    "merge_ms": 0.6129000103101134,
+    "bubble_ms": 7.304599974304438,
+    "knapsack_ms": 3.6124999169260263,
+    "dijkstra_ms": 0.1476999605074525,
+    "tsp_ms": 6.9902000250294805,
+    "selected": 44,
+    "stops": 41,
+    "correct": true
+  },
+  {
+    "n": 500,
+    "nodes": 250,
+    "merge_ms": 1.3553999597206712,
+    "bubble_ms": 32.04409999307245,
+    "knapsack_ms": 7.185499998740852,
+    "dijkstra_ms": 0.29740005265921354,
+    "tsp_ms": 16.039299895055592,
+    "selected": 56,
+    "stops": 48,
+    "correct": true
+  },
+  {
+    "n": 1000,
+    "nodes": 500,
+    "merge_ms": 3.272700007073581,
+    "bubble_ms": 117.22149990964681,
+    "knapsack_ms": 14.476199983619153,
+    "dijkstra_ms": 0.7595999632030725,
+    "tsp_ms": 51.316099939867854,
+    "selected": 70,
+    "stops": 63,
+    "correct": true
+  },
+  {
+    "n": 2000,
+    "nodes": 1000,
+    "merge_ms": 7.273000082932413,
+    "bubble_ms": null,
+    "knapsack_ms": 30.29599995352328,
+    "dijkstra_ms": 1.578299910761416,
+    "tsp_ms": 144.5441999239847,
+    "selected": 91,
+    "stops": 85,
+    "correct": true
+  }
+]

@@ -1,0 +1,56 @@
+====================================================================
+ MINI-COURIER PLANNER  |  Palak Singh  |  Roll No: 2501410035
+====================================================================
+[INPUT] 10 parcels | 8 nodes | capacity = 30 kg | depot = 0
+  C01(stop=2, wt=6kg, prio=8, due=5h)
+  C02(stop=4, wt=4kg, prio=9, due=3h)
+  C03(stop=1, wt=7kg, prio=6, due=7h)
+  C04(stop=5, wt=5kg, prio=10, due=4h)
+  C05(stop=3, wt=8kg, prio=7, due=9h)
+  C06(stop=6, wt=3kg, prio=5, due=6h)
+  C07(stop=7, wt=9kg, prio=9, due=12h)
+  C08(stop=4, wt=4kg, prio=4, due=15h)
+  C09(stop=2, wt=5kg, prio=7, due=6h)
+  C10(stop=6, wt=2kg, prio=3, due=18h)
+
+--- PHASE 2A: Merge Sort (deadline asc, priority desc) ---
+   1. C02(stop=4, wt=4kg, prio=9, due=3h)
+   2. C04(stop=5, wt=5kg, prio=10, due=4h)
+   3. C01(stop=2, wt=6kg, prio=8, due=5h)
+   4. C09(stop=2, wt=5kg, prio=7, due=6h)
+   5. C06(stop=6, wt=3kg, prio=5, due=6h)
+   6. C03(stop=1, wt=7kg, prio=6, due=7h)
+   7. C05(stop=3, wt=8kg, prio=7, due=9h)
+   8. C07(stop=7, wt=9kg, prio=9, due=12h)
+   9. C08(stop=4, wt=4kg, prio=4, due=15h)
+  10. C10(stop=6, wt=2kg, prio=3, due=18h)
+
+--- PHASE 2B: 0/1 Knapsack DP (capacity = 30 kg) ---
+  DP table shape : 11 x 31 | Optimal priority = 46
+  DP final row   : [0, 0, 3, 5, 9, 10, 12, 14, 15, 19, 19, 22, 24, 24, 27, 27, 29, 31, 32, 34, 35, 35, 37, 39, 39, 42, 42, 43, 43, 46, 46]
+  Loaded parcels :
+    C02(stop=4, wt=4kg, prio=9, due=3h)
+    C04(stop=5, wt=5kg, prio=10, due=4h)
+    C01(stop=2, wt=6kg, prio=8, due=5h)
+    C09(stop=2, wt=5kg, prio=7, due=6h)
+    C06(stop=6, wt=3kg, prio=5, due=6h)
+    C08(stop=4, wt=4kg, prio=4, due=15h)
+    C10(stop=6, wt=2kg, prio=3, due=18h)
+  Total weight = 29 kg | Total priority = 46
+  Deferred to next trip: C03, C05, C07
+
+--- PHASE 3A: Dijkstra Shortest Paths from Depot 0 ---
+  0 -> 0:   0.0 km  | path = [0]
+  0 -> 1:   3.0 km  | path = [0, 1]
+  0 -> 2:   5.0 km  | path = [0, 2]
+  0 -> 3:   9.0 km  | path = [0, 3]
+  0 -> 4:   9.0 km  | path = [0, 1, 4]
+  0 -> 5:  12.0 km  | path = [0, 2, 5]
+  0 -> 6:  14.0 km  | path = [0, 3, 6]
+  0 -> 7:  17.0 km  | path = [0, 1, 4, 7]
+
+--- PHASE 3B: Nearest-Neighbour TSP Delivery Tour ---
+  Unique stops      : [2, 4, 5, 6]
+  Visit order       : [0, 2, 5, 6, 4, 0]
+  Full road path    : [0, 2, 5, 6, 5, 4, 1, 0]
+  TOTAL ROUTE LENGTH: 28.0 km (Dijkstra runs: 5)

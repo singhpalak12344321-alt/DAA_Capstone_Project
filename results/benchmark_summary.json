@@ -1,0 +1,79 @@
+[
+  {
+    "n": 10,
+    "nodes": 15,
+    "merge_ms": 0.01,
+    "selection_ms": 0.01,
+    "knapsack_ms": 0.21,
+    "dijkstra_ms": 0.02,
+    "tsp_ms": 0.24,
+    "stops": 6,
+    "correct": true
+  },
+  {
+    "n": 50,
+    "nodes": 25,
+    "merge_ms": 0.11,
+    "selection_ms": 0.23,
+    "knapsack_ms": 0.95,
+    "dijkstra_ms": 0.03,
+    "tsp_ms": 0.86,
+    "stops": 16,
+    "correct": true
+  },
+  {
+    "n": 100,
+    "nodes": 50,
+    "merge_ms": 0.22,
+    "selection_ms": 0.9,
+    "knapsack_ms": 2.46,
+    "dijkstra_ms": 0.06,
+    "tsp_ms": 1.49,
+    "stops": 21,
+    "correct": true
+  },
+  {
+    "n": 250,
+    "nodes": 125,
+    "merge_ms": 0.67,
+    "selection_ms": 5.53,
+    "knapsack_ms": 4.32,
+    "dijkstra_ms": 0.17,
+    "tsp_ms": 7.31,
+    "stops": 40,
+    "correct": true
+  },
+  {
+    "n": 500,
+    "nodes": 250,
+    "merge_ms": 1.43,
+    "selection_ms": 33.42,
+    "knapsack_ms": 11.52,
+    "dijkstra_ms": 0.36,
+    "tsp_ms": 31.06,
+    "stops": 59,
+    "correct": true
+  },
+  {
+    "n": 1000,
+    "nodes": 500,
+    "merge_ms": 3.29,
+    "selection_ms": 95.35,
+    "knapsack_ms": 17.99,
+    "dijkstra_ms": 0.82,
+    "tsp_ms": 67.21,
+    "stops": 73,
+    "correct": true
+  },
+  {
+    "n": 2000,
+    "nodes": 1000,
+    "merge_ms": 7.42,
+    "selection_ms": null,
+    "knapsack_ms": 37.91,
+    "dijkstra_ms": 3.01,
+    "tsp_ms": 228.13,
+    "stops": 96,
+    "correct": true
+  }
+]

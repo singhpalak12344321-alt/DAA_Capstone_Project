@@ -1,337 +1,383 @@
 """
-Mini-Courier Planner  --  Capstone Assignment
-Course : Design & Analysis of Algorithms (ETCCDA302)
-Name   : Varsha Pal
-Roll No: 2501410023
-University: K.R. Mangalam University, Gurugram, Haryana
+Mini-Courier Planner  -  DAA Capstone Project
+Course     : Design & Analysis of Algorithms (ETCCDA302)
+Student    : Palak Singh  |  Roll No: 2501410035
+Institution: K.R. Mangalam University, Gurugram, Haryana
 
-Integrates:
-  1. Merge Sort          - parcel prioritisation (deadline, then priority)
-  2. 0/1 Knapsack (DP)   - choose the best set of parcels for ONE trip
-  3. Dijkstra            - shortest path between customer locations
-  4. Nearest-Neighbour   - TSP approximation for the overall delivery route
-  5. Runtime benchmarking of every major step
+Pipeline:
+  1. Merge Sort (O(n log n))             - prioritize parcels by deadline & priority
+  2. 0/1 Knapsack DP (O(n * W))          - select optimal parcel load for one trip
+  3. Dijkstra's Algorithm (O((V+E)logV)) - compute shortest paths on road network
+  4. Nearest-Neighbour TSP (O(k^2))      - construct round-trip delivery sequence
+  5. Empirical benchmarking across n = 10..2000 (with Selection Sort baseline)
 """
+
 import csv
 import heapq
 import json
 import os
 import random
-import sys
 import time
 
-BASE = os.path.dirname(os.path.abspath(__file__))
-DATA = os.path.join(BASE, "data")
-OUT = os.path.join(BASE, "outputs")
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DATA_DIR = os.path.join(BASE_DIR, "datasets")
+OUT_DIR = os.path.join(BASE_DIR, "results")
 INF = float("inf")
 
 
-# ----------------------------------------------------------------------
-# DATA DESIGN (Phase 1)
-# ----------------------------------------------------------------------
-class Parcel:
-    """pid: id | dest: graph node | weight: kg (int) | priority: value 1-10
-    | deadline: hours from dispatch (smaller = more urgent)"""
-    def __init__(self, pid, dest, weight, priority, deadline):
-        self.pid, self.dest = pid, int(dest)
-        self.weight, self.priority, self.deadline = int(weight), int(priority), int(deadline)
+class DeliveryParcel:
+    def __init__(self, code, node, weight_kg, priority, deadline_hr):
+        self.code = code
+        self.node = int(node)
+        self.weight_kg = int(weight_kg)
+        self.priority = int(priority)
+        self.deadline_hr = int(deadline_hr)
 
     def __repr__(self):
-        return (f"{self.pid}(dest={self.dest}, w={self.weight}kg, "
-                f"prio={self.priority}, due={self.deadline}h)")
+        return (
+            f"{self.code}(stop={self.node}, wt={self.weight_kg}kg, "
+            f"prio={self.priority}, due={self.deadline_hr}h)"
+        )
 
 
-def load_parcels(path):
-    with open(path, newline="") as f:
-        return [Parcel(r["parcel_id"], r["destination"], r["weight_kg"],
-                       r["priority"], r["deadline_hrs"]) for r in csv.DictReader(f)]
+def create_sample_datasets():
+    """Write a hand-verifiable 10-parcel, 8-node road network."""
+    os.makedirs(DATA_DIR, exist_ok=True)
+    sample_parcels = [
+        ("C01", 2, 6, 8, 5),
+        ("C02", 4, 4, 9, 3),
+        ("C03", 1, 7, 6, 7),
+        ("C04", 5, 5, 10, 4),
+        ("C05", 3, 8, 7, 9),
+        ("C06", 6, 3, 5, 6),
+        ("C07", 7, 9, 9, 12),
+        ("C08", 4, 4, 4, 15),
+        ("C09", 2, 5, 7, 6),
+        ("C10", 6, 2, 3, 18),
+    ]
+    with open(os.path.join(DATA_DIR, "parcels_sample.csv"), "w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["code", "node", "weight_kg", "priority", "deadline_hr"])
+        writer.writerows(sample_parcels)
+
+    sample_edges = [
+        (0, 1, 3), (0, 2, 5), (0, 3, 9),
+        (1, 2, 2), (1, 4, 6),
+        (2, 3, 4), (2, 5, 7),
+        (3, 6, 5),
+        (4, 5, 3), (4, 7, 8),
+        (5, 6, 2), (6, 7, 4),
+    ]
+    with open(os.path.join(DATA_DIR, "graph_sample.csv"), "w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["src", "dst", "km"])
+        writer.writerows(sample_edges)
 
 
-def load_graph(path):
-    """Edge-list CSV (u,v,distance_km) -> undirected adjacency list."""
-    graph = {}
-    with open(path, newline="") as f:
+def read_parcels(filepath):
+    with open(filepath, newline="") as f:
+        return [
+            DeliveryParcel(r["code"], r["node"], r["weight_kg"], r["priority"], r["deadline_hr"])
+            for r in csv.DictReader(f)
+        ]
+
+
+def read_road_graph(filepath):
+    adj = {}
+    with open(filepath, newline="") as f:
         for r in csv.DictReader(f):
-            u, v, d = int(r["u"]), int(r["v"]), float(r["distance_km"])
-            graph.setdefault(u, []).append((v, d))
-            graph.setdefault(v, []).append((u, d))
-    return graph
+            u, v, w = int(r["src"]), int(r["dst"]), float(r["km"])
+            adj.setdefault(u, []).append((v, w))
+            adj.setdefault(v, []).append((u, w))
+    return adj
 
 
-# ----------------------------------------------------------------------
-# PHASE 2a : SORTING  -  Merge Sort  O(n log n), stable
-# ----------------------------------------------------------------------
-def sort_key(p):
-    # earliest deadline first; ties -> higher priority first
-    return (p.deadline, -p.priority)
+def urgency_key(parcel):
+    return (parcel.deadline_hr, -parcel.priority)
 
 
-def merge_sort(arr, key=sort_key):
-    if len(arr) <= 1:
-        return arr[:]
-    mid = len(arr) // 2
-    left, right = merge_sort(arr[:mid], key), merge_sort(arr[mid:], key)
-    merged, i, j = [], 0, 0
+def merge_sort_parcels(items, key=urgency_key):
+    if len(items) <= 1:
+        return items[:]
+    mid = len(items) // 2
+    left = merge_sort_parcels(items[:mid], key)
+    right = merge_sort_parcels(items[mid:], key)
+    out, i, j = [], 0, 0
     while i < len(left) and j < len(right):
         if key(left[i]) <= key(right[j]):
-            merged.append(left[i]); i += 1
+            out.append(left[i])
+            i += 1
         else:
-            merged.append(right[j]); j += 1
-    merged.extend(left[i:]); merged.extend(right[j:])
-    return merged
+            out.append(right[j])
+            j += 1
+    out.extend(left[i:])
+    out.extend(right[j:])
+    return out
 
 
-def bubble_sort(arr, key=sort_key):          # O(n^2) baseline for comparison
-    a = arr[:]
-    n = len(a)
+def selection_sort_parcels(items, key=urgency_key):
+    """O(n^2) comparison baseline."""
+    arr = items[:]
+    n = len(arr)
     for i in range(n):
-        swapped = False
-        for j in range(n - i - 1):
-            if key(a[j]) > key(a[j + 1]):
-                a[j], a[j + 1] = a[j + 1], a[j]
-                swapped = True
-        if not swapped:
-            break
-    return a
+        best_idx = i
+        for j in range(i + 1, n):
+            if key(arr[j]) < key(arr[best_idx]):
+                best_idx = j
+        if best_idx != i:
+            arr[i], arr[best_idx] = arr[best_idx], arr[i]
+    return arr
 
 
-# ----------------------------------------------------------------------
-# PHASE 2b : 0/1 KNAPSACK (Dynamic Programming)  O(n*W) time and space
-# ----------------------------------------------------------------------
-def knapsack(parcels, capacity):
+def solve_knapsack_dp(parcels, max_capacity):
     n = len(parcels)
-    dp = [[0] * (capacity + 1) for _ in range(n + 1)]
+    dp = [[0] * (max_capacity + 1) for _ in range(n + 1)]
     for i in range(1, n + 1):
-        w, v = parcels[i - 1].weight, parcels[i - 1].priority
-        for c in range(capacity + 1):
-            dp[i][c] = dp[i - 1][c]                       # skip parcel i
-            if w <= c and dp[i - 1][c - w] + v > dp[i][c]:
-                dp[i][c] = dp[i - 1][c - w] + v           # take parcel i
-    chosen, c = [], capacity                              # backtrack
+        wt = parcels[i - 1].weight_kg
+        val = parcels[i - 1].priority
+        for cap in range(max_capacity + 1):
+            dp[i][cap] = dp[i - 1][cap]
+            if wt <= cap and dp[i - 1][cap - wt] + val > dp[i][cap]:
+                dp[i][cap] = dp[i - 1][cap - wt] + val
+
+    picked = []
+    rem = max_capacity
     for i in range(n, 0, -1):
-        if dp[i][c] != dp[i - 1][c]:
-            chosen.append(parcels[i - 1])
-            c -= parcels[i - 1].weight
-    chosen.reverse()
-    return dp[n][capacity], chosen, dp
+        if dp[i][rem] != dp[i - 1][rem]:
+            picked.append(parcels[i - 1])
+            rem -= parcels[i - 1].weight_kg
+    picked.reverse()
+    return dp[n][max_capacity], picked, dp
 
 
-# ----------------------------------------------------------------------
-# PHASE 3a : DIJKSTRA  O((V+E) log V) with a binary heap
-# ----------------------------------------------------------------------
-def dijkstra(graph, src):
-    dist = {v: INF for v in graph}
-    prev = {v: None for v in graph}
-    dist[src] = 0
-    pq = [(0, src)]
-    while pq:
-        d, u = heapq.heappop(pq)
+def shortest_paths_dijkstra(adj, start):
+    dist = {node: INF for node in adj}
+    parent = {node: None for node in adj}
+    dist[start] = 0.0
+    heap = [(0.0, start)]
+    while heap:
+        d, u = heapq.heappop(heap)
         if d > dist[u]:
             continue
-        for v, w in graph[u]:
-            if d + w < dist[v]:
-                dist[v], prev[v] = d + w, u
-                heapq.heappush(pq, (dist[v], v))
-    return dist, prev
+        for v, w in adj[u]:
+            nd = d + w
+            if nd < dist[v]:
+                dist[v] = nd
+                parent[v] = u
+                heapq.heappush(heap, (nd, v))
+    return dist, parent
 
 
-def build_path(prev, target):
-    path = []
-    while target is not None:
-        path.append(target)
-        target = prev[target]
-    return path[::-1]
+def trace_path(parent, target):
+    seq = []
+    cur = target
+    while cur is not None:
+        seq.append(cur)
+        cur = parent[cur]
+    return seq[::-1]
 
 
-# ----------------------------------------------------------------------
-# PHASE 3b : NEAREST-NEIGHBOUR TSP APPROXIMATION  O(k^2) on k stops
-# ----------------------------------------------------------------------
-def nearest_neighbour_route(graph, depot, stops):
-    """Returns (stop order, total km, full node-by-node path, dijkstra runs).
-    Shortest-path distances come from Dijkstra; route returns to depot."""
-    sp = {}                                   # cache: node -> (dist, prev)
-    for s in [depot] + list(stops):
-        sp[s] = dijkstra(graph, s)
-    unvisited, order, cur, total, path = set(stops), [depot], depot, 0.0, [depot]
-    while unvisited:
-        nxt = min(unvisited, key=lambda s: sp[cur][0][s])
-        total += sp[cur][0][nxt]
-        path += build_path(sp[cur][1], nxt)[1:]
-        order.append(nxt); unvisited.remove(nxt); cur = nxt
-    total += sp[cur][0][depot]
-    path += build_path(sp[cur][1], depot)[1:]
-    order.append(depot)
-    return order, total, path, len(sp)
+def plan_nearest_neighbour_tour(adj, depot, stops):
+    cache = {s: shortest_paths_dijkstra(adj, s) for s in [depot] + list(stops)}
+    pending = set(stops)
+    stop_seq = [depot]
+    road_seq = [depot]
+    total_km = 0.0
+    cur = depot
+
+    while pending:
+        nxt = min(pending, key=lambda s: cache[cur][0][s])
+        total_km += cache[cur][0][nxt]
+        road_seq.extend(trace_path(cache[cur][1], nxt)[1:])
+        stop_seq.append(nxt)
+        pending.remove(nxt)
+        cur = nxt
+
+    total_km += cache[cur][0][depot]
+    road_seq.extend(trace_path(cache[cur][1], depot)[1:])
+    stop_seq.append(depot)
+    return stop_seq, total_km, road_seq, len(cache)
 
 
-# ----------------------------------------------------------------------
-# DATA GENERATION (for Phase 4 testing)
-# ----------------------------------------------------------------------
-def generate_graph(n_nodes, seed=1):
-    rnd = random.Random(seed)
+def make_random_graph(num_nodes, seed=42):
+    rng = random.Random(seed)
     edges = {}
-    for i in range(1, n_nodes):                       # random tree -> connected
-        j = rnd.randrange(0, i)
-        edges[(j, i)] = rnd.randint(2, 20)
-    for _ in range(n_nodes * 2):                      # extra edges
-        a, b = rnd.sample(range(n_nodes), 2)
-        edges.setdefault((min(a, b), max(a, b)), rnd.randint(2, 20))
-    graph = {v: [] for v in range(n_nodes)}
-    for (a, b), d in edges.items():
-        graph[a].append((b, d)); graph[b].append((a, d))
-    return graph
+    for i in range(1, num_nodes):
+        j = rng.randrange(0, i)
+        edges[(j, i)] = rng.randint(2, 18)
+    for _ in range(num_nodes * 2):
+        a, b = rng.sample(range(num_nodes), 2)
+        edges.setdefault((min(a, b), max(a, b)), rng.randint(2, 18))
+    adj = {v: [] for v in range(num_nodes)}
+    for (a, b), w in edges.items():
+        adj[a].append((b, w))
+        adj[b].append((a, w))
+    return adj
 
 
-def generate_parcels(n, n_nodes, seed=1):
-    rnd = random.Random(seed)
-    return [Parcel(f"P{i+1:04d}", rnd.randint(1, n_nodes - 1), rnd.randint(1, 15),
-                   rnd.randint(1, 10), rnd.randint(1, 48)) for i in range(n)]
+def make_random_parcels(count, num_nodes, seed=42):
+    rng = random.Random(seed)
+    return [
+        DeliveryParcel(
+            f"C{i+1:04d}",
+            rng.randint(1, num_nodes - 1),
+            rng.randint(1, 15),
+            rng.randint(1, 10),
+            rng.randint(1, 48),
+        )
+        for i in range(count)
+    ]
 
 
-def save_sample_data():
-    """Small hand-checkable dataset used for the demonstration."""
-    os.makedirs(DATA, exist_ok=True)
-    parcels = [  # id, dest, kg, priority, deadline(h)
-        ("P01", 1, 5, 9, 4), ("P02", 2, 8, 6, 10), ("P03", 3, 3, 7, 6),
-        ("P04", 4, 6, 8, 3), ("P05", 5, 4, 4, 12), ("P06", 6, 7, 10, 5),
-        ("P07", 7, 2, 3, 24), ("P08", 8, 9, 5, 8), ("P09", 3, 4, 6, 6),
-        ("P10", 5, 3, 2, 20)]
-    with open(os.path.join(DATA, "parcels_small.csv"), "w", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(["parcel_id", "destination", "weight_kg", "priority", "deadline_hrs"])
-        w.writerows(parcels)
-    edges = [(0, 1, 4), (0, 2, 3), (1, 2, 1), (1, 3, 5), (2, 4, 6), (3, 4, 2),
-             (3, 5, 4), (4, 6, 3), (5, 6, 2), (5, 7, 7), (6, 8, 5), (7, 8, 3),
-             (0, 8, 15), (2, 5, 9)]
-    with open(os.path.join(DATA, "graph_small.csv"), "w", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(["u", "v", "distance_km"])
-        w.writerows(edges)
+def run_demo(capacity_kg=30, depot=0):
+    create_sample_datasets()
+    parcels = read_parcels(os.path.join(DATA_DIR, "parcels_sample.csv"))
+    adj = read_road_graph(os.path.join(DATA_DIR, "graph_sample.csv"))
+    lines = []
 
+    def emit(msg=""):
+        print(msg)
+        lines.append(msg)
 
-# ----------------------------------------------------------------------
-# DEMONSTRATION (small dataset, full trace)
-# ----------------------------------------------------------------------
-def demo(capacity=25, depot=0):
-    save_sample_data()
-    parcels = load_parcels(os.path.join(DATA, "parcels_small.csv"))
-    graph = load_graph(os.path.join(DATA, "graph_small.csv"))
-    log = []
-    def say(s=""):
-        print(s); log.append(s)
-
-    say("=" * 66)
-    say(" MINI-COURIER PLANNER  |  Varsha Pal  |  Roll No: 2501410023")
-    say("=" * 66)
-    say(f"\n[INPUT] {len(parcels)} parcels, {len(graph)} locations, "
-        f"van capacity = {capacity} kg, depot = node {depot}")
+    emit("=" * 68)
+    emit(" MINI-COURIER PLANNER  |  Palak Singh  |  Roll No: 2501410035")
+    emit("=" * 68)
+    emit(f"[INPUT] {len(parcels)} parcels | {len(adj)} nodes | capacity = {capacity_kg} kg | depot = {depot}")
     for p in parcels:
-        say("   " + repr(p))
+        emit("  " + repr(p))
 
-    say("\n--- PHASE 2a: Merge Sort (deadline asc, then priority desc) ---")
-    sorted_p = merge_sort(parcels)
-    for k, p in enumerate(sorted_p, 1):
-        say(f"   {k:2d}. {p}")
+    emit("\n--- PHASE 2A: Merge Sort (deadline asc, priority desc) ---")
+    ordered = merge_sort_parcels(parcels)
+    for idx, p in enumerate(ordered, 1):
+        emit(f"  {idx:2d}. {p}")
 
-    say(f"\n--- PHASE 2b: 0/1 Knapsack DP (capacity {capacity} kg) ---")
-    best, chosen, dp = knapsack(sorted_p, capacity)
-    say(f"   DP table size : {len(dp)} x {len(dp[0])}   | Max total priority = {best}")
-    say("   DP last row   : " + str(dp[-1]))
-    say("   Selected parcels:")
-    for p in chosen:
-        say("     " + repr(p))
-    say(f"   Total weight = {sum(p.weight for p in chosen)} kg   "
-        f"Total priority = {sum(p.priority for p in chosen)}")
-    left = [p for p in sorted_p if p not in chosen]
-    say("   Left for next trip: " + ", ".join(p.pid for p in left))
+    emit(f"\n--- PHASE 2B: 0/1 Knapsack DP (capacity = {capacity_kg} kg) ---")
+    best_val, picked, dp = solve_knapsack_dp(ordered, capacity_kg)
+    emit(f"  DP table shape : {len(dp)} x {len(dp[0])} | Optimal priority = {best_val}")
+    emit("  DP final row   : " + str(dp[-1]))
+    emit("  Loaded parcels :")
+    for p in picked:
+        emit("    " + repr(p))
+    emit(f"  Total weight = {sum(p.weight_kg for p in picked)} kg | Total priority = {best_val}")
+    deferred = [p.code for p in ordered if p not in picked]
+    emit("  Deferred to next trip: " + ", ".join(deferred))
 
-    say("\n--- PHASE 3a: Dijkstra from depot ---")
-    dist, prev = dijkstra(graph, depot)
-    for v in sorted(graph):
-        say(f"   0 -> {v}: {dist[v]:5.1f} km   path = {build_path(prev, v)}")
+    emit("\n--- PHASE 3A: Dijkstra Shortest Paths from Depot 0 ---")
+    dist, parent = shortest_paths_dijkstra(adj, depot)
+    for v in sorted(adj):
+        emit(f"  0 -> {v}: {dist[v]:5.1f} km  | path = {trace_path(parent, v)}")
 
-    say("\n--- PHASE 3b: Nearest-Neighbour TSP route ---")
-    stops = sorted({p.dest for p in chosen})
-    order, total, path, runs = nearest_neighbour_route(graph, depot, stops)
-    say(f"   Delivery stops    : {stops}")
-    say(f"   Stop order        : {order}")
-    say(f"   Full road path    : {path}")
-    say(f"   TOTAL ROUTE LENGTH: {total:.1f} km  (Dijkstra runs: {runs})")
+    emit("\n--- PHASE 3B: Nearest-Neighbour TSP Delivery Tour ---")
+    stops = sorted({p.node for p in picked})
+    stop_seq, total_km, road_seq, runs = plan_nearest_neighbour_tour(adj, depot, stops)
+    emit(f"  Unique stops      : {stops}")
+    emit(f"  Visit order       : {stop_seq}")
+    emit(f"  Full road path    : {road_seq}")
+    emit(f"  TOTAL ROUTE LENGTH: {total_km:.1f} km (Dijkstra runs: {runs})")
 
-    with open(os.path.join(OUT, "demo_output.txt"), "w") as f:
-        f.write("\n".join(log))
-    return sorted_p, dp
+    with open(os.path.join(OUT_DIR, "demo_trace.txt"), "w") as f:
+        f.write("\n".join(lines))
+    return lines
 
 
-# ----------------------------------------------------------------------
-# PHASE 4: PERFORMANCE TESTING
-# ----------------------------------------------------------------------
-def timeit(fn, *a, repeat=3):
+def measure_ms(fn, *args, repeat=3):
     best = INF
     for _ in range(repeat):
-        t = time.perf_counter(); fn(*a)
-        best = min(best, time.perf_counter() - t)
-    return best * 1000  # ms
+        t0 = time.perf_counter()
+        fn(*args)
+        best = min(best, time.perf_counter() - t0)
+    return best * 1000.0
 
 
-def benchmark():
+def run_benchmarks():
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
     sizes = [10, 50, 100, 250, 500, 1000, 2000]
-    rows = []
+    records = []
     for n in sizes:
-        nodes = max(20, n // 2)
-        graph = generate_graph(nodes, seed=n)
-        parcels = generate_parcels(n, nodes, seed=n)
-        cap = 100
-        t_merge = timeit(merge_sort, parcels)
-        t_bubble = timeit(bubble_sort, parcels) if n <= 1000 else None
-        sp = merge_sort(parcels)
-        t_knap = timeit(knapsack, sp, cap, repeat=1)
-        _, chosen, _ = knapsack(sp, cap)
-        stops = sorted({p.dest for p in chosen})
-        t_dij = timeit(dijkstra, graph, 0)
-        t_nn = timeit(nearest_neighbour_route, graph, 0, stops, repeat=1)
-        # correctness: Dijkstra result must satisfy the triangle inequality
-        d, _ = dijkstra(graph, 0)
-        ok = all(d[v] <= d[u] + w + 1e-9 for u in graph for v, w in graph[u])
-        ok = ok and [key for key in map(sort_key, sp)] == sorted(map(sort_key, parcels))
-        rows.append(dict(n=n, nodes=nodes, merge_ms=t_merge, bubble_ms=t_bubble,
-                         knapsack_ms=t_knap, dijkstra_ms=t_dij, tsp_ms=t_nn,
-                         selected=len(chosen), stops=len(stops), correct=ok))
-        print(f"n={n:5d}  merge={t_merge:8.2f}  bubble={t_bubble if t_bubble is None else round(t_bubble,2)}  "
-              f"knap={t_knap:9.2f}  dijkstra={t_dij:6.2f}  nn-tsp={t_nn:8.2f}  ok={ok}")
+        nodes = max(15, n // 2)
+        adj = make_random_graph(nodes, seed=n + 7)
+        parcels = make_random_parcels(n, nodes, seed=n + 7)
+        cap = 120
+        t_merge = measure_ms(merge_sort_parcels, parcels)
+        t_sel = measure_ms(selection_sort_parcels, parcels) if n <= 1000 else None
+        ordered = merge_sort_parcels(parcels)
+        t_knap = measure_ms(solve_knapsack_dp, ordered, cap, repeat=1)
+        _, picked, _ = solve_knapsack_dp(ordered, cap)
+        stops = sorted({p.node for p in picked})
+        t_dij = measure_ms(shortest_paths_dijkstra, adj, 0)
+        t_tsp = measure_ms(plan_nearest_neighbour_tour, adj, 0, stops, repeat=1)
 
-    with open(os.path.join(OUT, "benchmark_results.json"), "w") as f:
-        json.dump(rows, f, indent=2)
-    with open(os.path.join(OUT, "benchmark_results.csv"), "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=rows[0].keys()); w.writeheader(); w.writerows(rows)
+        d, _ = shortest_paths_dijkstra(adj, 0)
+        ok = all(d[v] <= d[u] + w + 1e-9 for u in adj for v, w in adj[u])
+        ok = ok and [urgency_key(x) for x in ordered] == sorted(urgency_key(x) for x in parcels)
 
-    ns = [r["n"] for r in rows]
-    # Chart 1: sorting comparison
-    plt.figure(figsize=(7, 4.5))
-    plt.plot(ns, [r["merge_ms"] for r in rows], "o-", label="Merge Sort  O(n log n)")
-    bn = [(r["n"], r["bubble_ms"]) for r in rows if r["bubble_ms"] is not None]
-    plt.plot(*zip(*bn), "s--", label="Bubble Sort  O(n^2)")
-    plt.xlabel("Number of parcels (n)"); plt.ylabel("Runtime (ms)")
-    plt.title("Sorting: Merge Sort vs Bubble Sort"); plt.grid(alpha=.3); plt.legend()
-    plt.tight_layout(); plt.savefig(os.path.join(OUT, "chart_sorting.png"), dpi=150); plt.close()
-    # Chart 2: all steps
-    plt.figure(figsize=(7, 4.5))
-    for k, lab in [("merge_ms", "Merge Sort"), ("knapsack_ms", "Knapsack DP"),
-                   ("dijkstra_ms", "Dijkstra (1 source)"), ("tsp_ms", "NN-TSP route (incl. Dijkstra runs)")]:
-        plt.plot(ns, [r[k] for r in rows], "o-", label=lab)
-    plt.yscale("log"); plt.xlabel("Number of parcels (n)"); plt.ylabel("Runtime (ms, log scale)")
-    plt.title("Runtime of Major Steps"); plt.grid(alpha=.3, which="both"); plt.legend()
-    plt.tight_layout(); plt.savefig(os.path.join(OUT, "chart_all_steps.png"), dpi=150); plt.close()
-    return rows
+        records.append({
+            "n": n,
+            "nodes": nodes,
+            "merge_ms": round(t_merge, 2),
+            "selection_ms": round(t_sel, 2) if t_sel is not None else None,
+            "knapsack_ms": round(t_knap, 2),
+            "dijkstra_ms": round(t_dij, 2),
+            "tsp_ms": round(t_tsp, 2),
+            "stops": len(stops),
+            "correct": ok,
+        })
+        print(
+            f"n={n:5d}  merge={t_merge:6.2f}  sel={t_sel if t_sel is None else round(t_sel, 2)}  "
+            f"knap={t_knap:6.2f}  dijkstra={t_dij:5.2f}  nn-tsp={t_tsp:6.2f}  ok={ok}"
+        )
+
+    with open(os.path.join(OUT_DIR, "benchmark_summary.json"), "w") as f:
+        json.dump(records, f, indent=2)
+
+    ns = [r["n"] for r in records]
+
+    # Figure 1: Sorting comparison
+    fig, ax = plt.subplots(figsize=(6.5, 3.6), dpi=200)
+    ax.plot(ns, [r["merge_ms"] for r in records], "o-", color="#0F766E", linewidth=2, label="Merge Sort O(n log n)")
+    sel_pts = [(r["n"], r["selection_ms"]) for r in records if r["selection_ms"] is not None]
+    ax.plot(*zip(*sel_pts), "s--", color="#D97706", linewidth=2, label="Selection Sort O(n^2)")
+    ax.set_xlabel("Number of Parcels (n)", fontsize=10)
+    ax.set_ylabel("Runtime (ms)", fontsize=10)
+    ax.set_title("Sorting Runtime: Merge Sort vs. Selection Sort", fontsize=11, fontweight="bold", pad=28)
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+    ax.grid(alpha=0.25)
+    ax.legend(bbox_to_anchor=(0.5, 1.01), loc="lower center", ncol=2, frameon=False, fontsize=9.5)
+    fig.tight_layout()
+    fig.savefig(os.path.join(OUT_DIR, "fig1_sorting_benchmark.png"), dpi=200, bbox_inches="tight")
+    plt.close(fig)
+
+    # Figure 2: All pipeline stages
+    fig, ax = plt.subplots(figsize=(6.5, 3.8), dpi=200)
+    series = [
+        ("merge_ms", "Merge Sort", "#0F766E"),
+        ("knapsack_ms", "0/1 Knapsack DP", "#2563EB"),
+        ("dijkstra_ms", "Dijkstra (1 source)", "#7C3AED"),
+        ("tsp_ms", "NN-TSP Tour", "#DC2626"),
+    ]
+    for key, label, col in series:
+        ax.plot(ns, [r[key] for r in records], "o-", color=col, linewidth=2, label=label)
+    ax.set_yscale("log")
+    ax.set_xlabel("Number of Parcels (n)", fontsize=10)
+    ax.set_ylabel("Runtime (ms, log scale)", fontsize=10)
+    ax.set_title("Pipeline Runtime Across Major Stages", fontsize=11, fontweight="bold", pad=42)
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+    ax.grid(alpha=0.25, which="both")
+    ax.legend(bbox_to_anchor=(0.5, 1.01), loc="lower center", ncol=2, frameon=False, fontsize=9)
+    fig.tight_layout()
+    fig.savefig(os.path.join(OUT_DIR, "fig2_pipeline_runtime.png"), dpi=200, bbox_inches="tight")
+    plt.close(fig)
+    return records
 
 
 if __name__ == "__main__":
-    os.makedirs(OUT, exist_ok=True)
-    demo()
-    print("\n" + "=" * 66 + "\n PHASE 4: BENCHMARK (runtime in ms)\n" + "=" * 66)
-    benchmark()
-    print("\nDone. Charts and results saved in /outputs")
+    os.makedirs(OUT_DIR, exist_ok=True)
+    run_demo()
+    print("\n" + "=" * 68 + "\n PHASE 4: BENCHMARK (runtime in ms)\n" + "=" * 68)
+    run_benchmarks()
+    print("\nDone. Charts and results saved in /results")
